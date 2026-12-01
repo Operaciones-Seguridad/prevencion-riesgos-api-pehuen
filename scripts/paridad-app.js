@@ -135,7 +135,7 @@ const ok = (c, m) => { console.log((c ? "OK   " : "FALLA") + " " + m); if (!c) p
   ok(det.asistieron === 1 && det.estado === "realizada", "Conector: ve el cambio hecho desde la app");
   // 4) Documentos del trabajador: lo registrado por el conector se ve, se edita (archivo) y se renueva en la app
   const dialogos = [];
-  page.on("dialog", (dlg) => { dialogos.push(dlg.message()); dlg.accept(); });
+  page.on("dialog", (dlg) => { dialogos.push(dlg.message()); dlg.accept(dlg.type() === "prompt" ? dlg.defaultValue() : undefined); });
   const regDocs = await H("trabajador_documentos_registrar", { documentos: [
     { trabajador_id: "trab-1-andes", nombre: "Paridad: INIVIP", entidad: "ENEX", fecha_control: "2026-05-15", fecha_vencimiento: "2028-05-15" },
     { trabajador_id: "trab-1-andes", nombre: "Paridad: Examen ocupacional", entidad: "ENEX", fecha_control: "2025-12-01", fecha_vencimiento: hoyMas(20) },
@@ -163,6 +163,26 @@ const ok = (c, m) => { console.log((c ? "OK   " : "FALLA") + " " + m); if (!c) p
   const lst = await H("trabajador_documentos_listar", { trabajador_id: "trab-1-andes", texto: "Paridad: Examen", incluir_historial: true });
   ok(lst.total === 1 && lst.resultados[0].fechaVencimiento === "2027-11-19" && lst.resultados[0].historial.length === 1 && lst.resultados[0].historial[0].id === regDocs.documentos[1].id, "Documentos del trabajador: renovar en la app deja la versión del conector en el historial");
   ok(dialogos.some((m) => /renovado/.test(m)), "Documentos del trabajador: la app confirma la renovación");
+  // 5) Integrantes del CDA (Vigilancia de salud): conector → app → conector
+  const regCda = await H("cda_integrantes_registrar", { integrantes: [
+    { trabajador_id: "trab-3-andes", protocolos: ["prexor", "psicosocial"], representa: "cphs", funcion: "secretario", desde: "2026-04-01" },
+  ] });
+  await page.evaluate(async () => { marcarStoreSucio("vsCdaIntegrantes"); await loadCache(); });
+  await ver("vigilancia");
+  await page.evaluate(() => { subpestanasMostrarDe("hdrVsCda"); renderVsCda(); });
+  const tablaCda = await page.locator("#cdaIntTable").textContent();
+  ok(tablaCda.includes("Camila Ejemplo Tres") && tablaCda.includes("Comité Paritario") && tablaCda.includes("Secretario"), "CDA: la app muestra los integrantes registrados por el conector");
+  const filaResumen = await page.locator("#vsCdaResumenTable tr", { hasText: "PREXOR" }).textContent();
+  ok(/PREXOR[^0-9]*2/.test(filaResumen.replace(/\s+/g, " ")), "CDA: el resumen cuenta los integrantes vigentes del protocolo → " + filaResumen.replace(/\s+/g, " ").trim());
+  await page.selectOption("#cdaProtocolo", "psicosocial");
+  await page.click("#cdaCargarIntegrantesBtn");
+  ok((await page.inputValue("#cdaIntegrantes")).includes("Camila Ejemplo Tres"), "CDA: «Cargar integrantes vigentes» llena el registro de CDA con la nómina");
+  const idPrexor = regCda.integrantes.find((x) => x.protocoloId === "prexor").id;
+  await page.locator(`[data-cdaint-baja="${idPrexor}"]`).click();
+  await page.waitForTimeout(2500);
+  const trasBaja = await H("cda_integrantes_listar", { protocolo: "prexor", incluir_anteriores: true });
+  const camila = trasBaja.integrantes.find((x) => x.id === idPrexor);
+  ok(camila && camila.estado === "Vigente" && camila.hasta === hoyMas(0), "CDA: dar de baja en la app deja la fecha de término que ve el conector (vigente hasta hoy)");
   ok(errores.length === 0, "Sin errores de JavaScript en la app" + (errores.length ? ": " + errores.slice(0, 5).join(" | ") : ""));
   await browser.close();
   estatico.close(); await srv.detener(); await pool.end();

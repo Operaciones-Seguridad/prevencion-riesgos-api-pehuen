@@ -45,7 +45,7 @@ clientes por error. Quitar una empresa corta de inmediato sus conexiones.
   - Las tablas del conector se crean aparte, en `mcp/schema.sql`, protegidas con `try/catch`: si algo fallara al crearlas, la API arranca igual, solo que sin conector.
 - **Tokens propios:** los tokens del conector son distintos de los de sesión de la app y no sirven para `/api`, ni al revés.
 
-## Herramientas (68)
+## Herramientas (72)
 
 Ninguna herramienta elimina. Todas declaran `destructiveHint: false`, así que claude.ai pide confirmación antes de cada escritura.
 
@@ -99,8 +99,15 @@ Ninguna herramienta elimina. Todas declaran `destructiveHint: false`, así que c
   - `trabajador_documento_actualizar`: corrige datos; conserva el archivo.
 - Los archivos (PDF o foto) se adjuntan en la app; el conector nunca devuelve su contenido.
 
+**Vigilancia de salud** (vista `vigilancia`): integrantes del Comité de Aplicación (CDA) de cada protocolo
+- Lectura: `vigilancia_protocolos_listar` (protocolos con cantidad de integrantes vigentes), `cda_integrantes_listar` (vigentes; `incluir_anteriores` agrega el historial)
+- Escritura:
+  - `cda_integrantes_registrar`: hasta 100 personas por llamada, todo o nada. Cada una es un trabajador de la nómina o una persona externa (p. ej. la mutualidad) y puede integrar varios protocolos a la vez (un registro por protocolo). Rechaza a quien ya integra vigente ese CDA.
+  - `cda_integrante_actualizar`: corrige datos; con `hasta` lo da de baja (queda en el historial), con `hasta: null` lo reactiva.
+- Representa a: empleador, trabajadores, Comité Paritario, sindicato, experto en prevención, mutualidad/OAL u otro. Función: integrante, presidente o secretario.
+
 **Trabajadores**
-- Lectura (cualquiera de los módulos anteriores, `riohys` o `config`): `trabajadores_listar`, `trabajador_detalle`
+- Lectura (cualquiera de los módulos anteriores, `riohys`, `vigilancia` o `config`): `trabajadores_listar`, `trabajador_detalle`
 - Escritura (solo vista `config`): `trabajador_crear`, `trabajador_actualizar`
 
 ### Reglas acordadas
@@ -148,7 +155,7 @@ La tabla está fuera de `records`, así que ninguna ruta de la app puede leerla 
 
 ## Pruebas
 ```bash
-npm test                     # 76 pruebas (unitarias + integración OAuth/MCP/permisos/módulos/auditoría)
+npm test                     # 82 pruebas (unitarias + integración OAuth/MCP/permisos/módulos/auditoría)
 node scripts/paridad-app.js ../prevencion-riesgos-app-pehuen/index.html [foto.jpg]   # paridad con la app real (Playwright)
 ```
 - **Base de datos:** las pruebas usan una base PostgreSQL **local** desechable (`postgres://pehuen_test:pehuen_test@localhost/pehuen_test`, o la de `TEST_DATABASE_URL`) que **se borra entera** en cada corrida. Por eso se niegan a correr si el servidor no es `localhost` o si el nombre de la base no contiene «test».

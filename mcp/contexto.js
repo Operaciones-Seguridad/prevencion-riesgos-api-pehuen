@@ -68,6 +68,7 @@ async function construirContexto(pool, dbGetEmpresa, tokenRow) {
 //  - Trabajadores: leer con cualquiera de esos módulos o "config";
 //    crear/actualizar solo con "config" (donde se administran en la app).
 //  - Documentos del trabajador → vista "riohys" (Inducción y cumplimiento).
+//  - Integrantes del CDA (Vigilancia de salud) → vista "vigilancia".
 //  - esAdmin ve todo.
 const PERMISOS = {
   matriz: (c) => c.ve("matriz"),
@@ -76,9 +77,10 @@ const PERMISOS = {
   documentos: (c) => c.ve("documentos"),
   accidentabilidad: (c) => c.ve("accidentabilidad"),
   induccion: (c) => c.ve("riohys"),
-  trabajadores_lectura: (c) => ["matriz", "programa", "capacitacion", "documentos", "accidentabilidad", "riohys", "config"].some((v) => c.ve(v)),
+  vigilancia: (c) => c.ve("vigilancia"),
+  trabajadores_lectura: (c) => ["matriz", "programa", "capacitacion", "documentos", "accidentabilidad", "riohys", "vigilancia", "config"].some((v) => c.ve(v)),
   trabajadores_escritura: (c) => c.ve("config"),
-  general: (c) => ["matriz", "programa", "capacitacion", "documentos", "accidentabilidad", "riohys", "config"].some((v) => c.ve(v)),
+  general: (c) => ["matriz", "programa", "capacitacion", "documentos", "accidentabilidad", "riohys", "vigilancia", "config"].some((v) => c.ve(v)),
   admin: (c) => c.esAdmin,
 };
 

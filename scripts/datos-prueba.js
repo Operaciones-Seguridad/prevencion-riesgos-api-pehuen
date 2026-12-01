@@ -31,7 +31,7 @@ function construirEmpresas(hoy, hashClave) {
     const p = (x) => `${x}-${sufijo}`;
     const perfiles = [
       { id: p("perfil-admin"), nombre: "Administrador", esAdmin: true, vistas: ["dashboard", "matriz", "programa", "capacitacion", "documentos", "config"] },
-      { id: p("perfil-prev"), nombre: "Prevencionista de Riesgos", esAdmin: false, vistas: ["dashboard", "matriz", "programa", "capacitacion", "documentos", "cumplimiento", "accidentabilidad", "riohys"] },
+      { id: p("perfil-prev"), nombre: "Prevencionista de Riesgos", esAdmin: false, vistas: ["dashboard", "matriz", "programa", "capacitacion", "documentos", "cumplimiento", "accidentabilidad", "riohys", "vigilancia"] },
       { id: p("perfil-sup"), nombre: "Jefe de Obra / Supervisor", esAdmin: false, vistas: ["dashboard", "realizar-inspecciones", "inspecciones", "matriz", "programa", "capacitacion", "accidentabilidad", "emergencia", "compromisos"] },
       { id: p("perfil-trab"), nombre: "Trabajador", esAdmin: false, descargaDashboard: false, vistas: ["dashboard", "realizar-inspecciones"] },
       { id: p("perfil-cap"), nombre: "Encargada de capacitación", esAdmin: false, puedeAceptarRiesgos: false, vistas: ["capacitacion"] },
@@ -108,6 +108,20 @@ function construirEmpresas(hoy, hashClave) {
     ];
     // Documentos del trabajador (carpeta del conductor): uno renovado (con historial), uno por vencer, uno vencido y uno que no vence.
     const td = (n, extra) => Object.assign({ id: p("td-" + n), trabajadorId: p("trab-6"), entidad: "Mandante Ficticio", observacion: "", archivoNombre: null, archivoData: null, reemplazaA: null, reemplazadoPor: null, fechaCreacion: new Date().toISOString() }, extra);
+    // Vigilancia de salud: tres protocolos y su Comité de Aplicación (CDA).
+    const protocolos = [
+      { id: "prexor", nombre: "PREXOR", agente: "Ruido (exposición ocupacional)", periodicidadMeses: 12 },
+      { id: "tmert", nombre: "TMERT", agente: "Trastornos musculoesqueléticos por trabajo repetitivo", periodicidadMeses: 12 },
+      { id: "psicosocial", nombre: "Riesgos psicosociales", agente: "Factores psicosociales (SUSESO-ISTAS21)", periodicidadMeses: 24 },
+    ];
+    const ci = (n, extra) => Object.assign({ id: p("cdaint-" + n), trabajadorId: null, nombre: "", cargo: "", representa: "trabajadores", funcion: "integrante", desde: d(-300), hasta: null, observacion: "", fechaCreacion: new Date().toISOString() }, extra);
+    const vsCdaIntegrantes = [
+      ci(1, { protocoloId: "psicosocial", trabajadorId: p("trab-5"), nombre: "Elena Ejemplo Cinco", representa: "empleador", funcion: "presidente" }),
+      ci(2, { protocoloId: "psicosocial", trabajadorId: p("trab-1"), nombre: "Ana Ejemplo Uno", representa: "cphs" }),
+      ci(3, { protocoloId: "psicosocial", nombre: "Experta Mutualidad Ficticia", cargo: "Mutualidad Ficticia", representa: "oal" }),
+      ci(4, { protocoloId: "psicosocial", trabajadorId: p("trab-2"), nombre: "Bruno Ejemplo Dos", representa: "trabajadores", desde: d(-700), hasta: d(-30) }),
+      ci(5, { protocoloId: "prexor", trabajadorId: p("trab-5"), nombre: "Elena Ejemplo Cinco", representa: "empleador" }),
+    ];
     const trabajadorDocumentos = [
       td(1, { nombre: "Licencia de conducir A3/A5", fechaControl: d(-1500), fechaVencimiento: d(-400), reemplazadoPor: p("td-2") }),
       td(2, { nombre: "Licencia de conducir A3/A5", fechaControl: d(-400), fechaVencimiento: d(1060), reemplazaA: p("td-1"), archivoNombre: "licencia.pdf", archivoData: "data:application/pdf;base64," + "B".repeat(400) }),
@@ -132,7 +146,7 @@ function construirEmpresas(hoy, hashClave) {
       id, nombre, stores: {
         empresa: [{ id: "empresa-1", razonSocial: nombre, rut: "76.000.000-0", rubro, numTrabajadores }],
         accesoPerfiles: perfiles, accesoUsuarios: usuarios, areas, trabajadores, programaPersonas, matriz, planAccionMatriz: plan,
-        programa, capacitaciones, cursosObligatorios, trabajadorCursos, trabajadorDocumentos, documentos, matrizHistorial: [],
+        programa, capacitaciones, cursosObligatorios, trabajadorCursos, trabajadorDocumentos, protocolos, vsCdaIntegrantes, documentos, matrizHistorial: [],
         accidentes, accInvestigaciones: [], arbolesCausales: [], transitoInvestigaciones: [],
       },
     };
