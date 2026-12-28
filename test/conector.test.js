@@ -189,11 +189,11 @@ test("Conexión actual: empresa, usuario y perfil; las escrituras dicen dónde s
   assert.ok(Array.isArray(l.datos), "las lecturas no cambian de forma");
 });
 
-test("MCP: solo miper_eliminar_lineas elimina (destructiveHint=true); las demás no", async () => {
+test("MCP: solo miper_eliminar_lineas y empresa_copiar_desde pueden eliminar (destructiveHint=true); las demás no", async () => {
   const { tools } = (await A.rpc(base, tokens.admin, "tools/list", {})).body.result;
   assert.ok(tools.length >= 40);
   for (const t of tools) {
-    const borra = t.name === "miper_eliminar_lineas";
+    const borra = t.name === "miper_eliminar_lineas" || t.name === "empresa_copiar_desde";
     if (!borra) assert.doesNotMatch(t.name, /elimin|borr|delete|remove|quitar/i);
     assert.equal(t.annotations.destructiveHint, borra);
     assert.equal(t.inputSchema.type, "object");
