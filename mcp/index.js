@@ -26,6 +26,7 @@ function crearConector(deps) {
     ...require("./herramientas/accidentabilidad")(datos),
     ...require("./herramientas/ds67")(datos),
     ...require("./herramientas/documentosTrabajador")(datos),
+    ...require("./herramientas/vigilancia")(datos),
     ...require("./herramientas/empresa")(datos, pool),
   ];
   const nombres = new Set();

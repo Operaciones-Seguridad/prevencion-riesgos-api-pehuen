@@ -11,6 +11,7 @@ const MODULOS = [
   ["MIPER y Plan de acción", "matriz"], ["Programa de seguridad", "programa"], ["Capacitación", "capacitacion"],
   ["Control documental", "documentos"], ["Accidentabilidad y DS 67", "accidentabilidad"],
   ["Documentos del trabajador (Inducción y cumplimiento)", "riohys"],
+  ["Vigilancia de salud (integrantes del CDA)", "vigilancia"],
 ];
 
 module.exports = function herramientasGenerales(datos, pool) {
