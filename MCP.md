@@ -64,6 +64,7 @@ Ninguna herramienta elimina. Todas declaran `destructiveHint: false`, así que c
   - `miper_crear_linea`, `miper_actualizar_linea`, `miper_reasignar_area` (cambia el área de hasta 300 líneas en una operación, todo o nada)
   - `miper_eliminar_lineas` (solo Administrador, hasta 100 líneas, motivo obligatorio; rechaza líneas con plan de acción; la línea completa queda en la auditoría) y `miper_restaurar_linea` (la devuelve igual, mismo id)
   - `miper_reabrir_traspasos` (solo Administrador): devuelve a «Traspasos pendientes» las medidas marcadas como descartadas; no toca las traspasadas; tiene modo simular
+  - `empresa_copiar_desde` (Administrador en ambas empresas, mismo correo): copia a la empresa de la conexión los datos de otra (traspaso de empresa), con el mismo id y sus adjuntos; no duplica áreas (por nombre o `mapa_areas`), trabajadores (por RUT) ni registros idénticos; no copia datos de la empresa, usuarios ni accidentabilidad; `programa_desde` filtra el programa; `reemplazar_miper` elimina antes la MIPER y el Plan de acción del destino (respaldados en la auditoría); por defecto solo simula
   - `plan_accion_crear`, `plan_accion_actualizar`, `plan_accion_cambiar_estado`, `plan_accion_marcar_cumplida`
   - `miper_aceptar_riesgo_medio`, `miper_revocar_aceptacion`: además exigen el permiso «puede aceptar riesgos» del perfil
 
