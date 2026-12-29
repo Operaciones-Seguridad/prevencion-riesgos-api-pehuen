@@ -59,7 +59,7 @@ const STORES = [
   "transitoInvestigaciones", "programaPlantillas", "programaCargo", "programaPersonas", "programaConductual",
   "vsExpuestos", "vsCda", "vsEvaluaciones", "vsMovimientos", "matrizVersiones", "vsExamenesOcup",
   "objetivosGestion", "indicadoresGestion", "medidasIndicadores", "cphysComisiones", "compromisosAsesoria", "cphysInvestigaciones", "cphysDocumentos", "cphysChequeos", "cphysChequeoItems",
-  "trabajadorDocumentos", "vsCdaIntegrantes", "ptpConfig", "ptpVersiones",
+  "trabajadorDocumentos", "vsCdaIntegrantes", "ptpConfig", "ptpVersiones", "tmeEvaluaciones",
 ];
 const STORES_SET = new Set(STORES);
 
@@ -1276,6 +1276,187 @@ Redacta la descripción del hallazgo en 2 a 4 frases, en tono técnico y objetiv
   return descripcion;
 }
 
+// ---------- Asistente del Protocolo TME: análisis de fotos con IA ----------
+// Apoya la identificación de factores de riesgo de trastornos musculoesqueléticos
+// (Protocolo TME V3 del MINSAL y Guía Técnica MMC): observa las fotos de una tarea,
+// estima ángulos de postura como referencia (las medidas del goniómetro / Angle Meter
+// del evaluador siempre mandan) y propone medidas de control jerarquizadas.
+// Usa salida estructurada (JSON Schema) para no depender de rescatar JSON a mano.
+const TME_IA_MODEL = "claude-opus-5-6";
+const TME_IA_FACTORES = {
+  repetitivo: "Trabajo repetitivo de miembros superiores",
+  postura: "Posturas de trabajo estáticas o forzadas",
+  mmcLev: "Manejo manual de carga: levantamiento, descenso o transporte",
+  mmcEmp: "Manejo manual de carga: empuje o arrastre",
+  pacientes: "Manejo manual de personas o pacientes",
+  vibCuerpo: "Vibración de cuerpo completo",
+  vibMano: "Vibración del segmento mano-brazo",
+};
+const TME_IA_SEGMENTOS = {
+  troncoFlex: "flexión de tronco (inclinación hacia adelante respecto a la vertical)",
+  cuelloFlex: "flexión de cuello (cabeza inclinada hacia adelante respecto al tronco)",
+  brazoElev: "elevación del brazo respecto al tronco (miembro con más exigencia)",
+  rodillaSentadoAng: "ángulo interno de la rodilla estando sentado (90° = muslo y pierna en ángulo recto)",
+};
+const TME_IA_ESQUEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["observaciones", "factores", "angulos", "medidas"],
+  properties: {
+    observaciones: { type: "string" },
+    factores: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["factor", "observacion", "posiblesCriticas"],
+        properties: {
+          factor: { type: "string", enum: Object.keys(TME_IA_FACTORES) },
+          observacion: { type: "string" },
+          posiblesCriticas: { type: "array", items: { type: "string" } },
+        },
+      },
+    },
+    angulos: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["segmento", "grados", "foto", "confianza", "nota"],
+        properties: {
+          segmento: { type: "string", enum: Object.keys(TME_IA_SEGMENTOS) },
+          grados: { type: "integer" },
+          foto: { type: "integer" },
+          confianza: { type: "string", enum: ["alta", "media", "baja"] },
+          nota: { type: "string" },
+        },
+      },
+    },
+    medidas: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["factor", "jerarquia", "texto", "justificacion"],
+        properties: {
+          factor: { type: "string", enum: Object.keys(TME_IA_FACTORES) },
+          jerarquia: { type: "string", enum: ["A", "B", "C", "D", "E"] },
+          texto: { type: "string" },
+          justificacion: { type: "string" },
+        },
+      },
+    },
+  },
+};
+const recortarTextoIA = (v, n) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n);
+
+async function analizarTareaTmeConIA(companyId, { imagenes, puesto, tarea, descripcion, horasDia, factores, datos, medidasActuales }) {
+  if (!ANTHROPIC_API_KEY) {
+    const err = new Error("El análisis con IA no está configurado en este servidor: falta la variable de entorno ANTHROPIC_API_KEY.");
+    err.statusCode = 500;
+    throw err;
+  }
+  const fotos = Array.isArray(imagenes) ? imagenes : [];
+  if (!fotos.length) { const err = new Error("Agrega al menos una foto de la tarea."); err.statusCode = 400; throw err; }
+  if (fotos.length > FOTOS_IA_MAX) { const err = new Error(`Puedes enviar como máximo ${FOTOS_IA_MAX} fotos por análisis.`); err.statusCode = 400; throw err; }
+  for (const f of fotos) {
+    if (!f || !FOTOS_IA_TIPOS.has(String(f.tipo)) || typeof f.data !== "string" || !/^[A-Za-z0-9+/=]+$/.test(f.data) || f.data.length < 100) {
+      const err = new Error("Alguna de las fotos no tiene un formato válido (se aceptan JPG, PNG o WEBP)."); err.statusCode = 400; throw err;
+    }
+    if (f.data.length > 7 * 1024 * 1024) { const err = new Error("Una de las fotos pesa demasiado; súbela más liviana."); err.statusCode = 400; throw err; }
+  }
+  const fs = (Array.isArray(factores) ? factores : []).filter((k) => TME_IA_FACTORES[k]);
+  if (!fs.length) { const err = new Error("Marca primero en la identificación inicial qué factores de riesgo tiene la tarea."); err.statusCode = 400; throw err; }
+  const [empresa] = await Promise.all([dbGetAll(companyId, "empresa")]);
+  const rubro = (empresa[0] && empresa[0].rubro) || "no especificado";
+  // Datos que el evaluador ya midió (solo valores simples, acotados).
+  const datosTexto = fs.map((k) => {
+    const d = datos && typeof datos[k] === "object" && datos[k] ? datos[k] : {};
+    const pares = Object.entries(d).slice(0, 40).map(([c, v]) => `${recortarTextoIA(c, 40)}=${recortarTextoIA(v, 40)}`).join(", ");
+    return `- ${TME_IA_FACTORES[k]}: ${pares || "sin datos aún"}`;
+  }).join("\n");
+  const yaMedidas = (Array.isArray(medidasActuales) ? medidasActuales : []).map((t) => recortarTextoIA(t, 200)).filter(Boolean).slice(0, 30).map((t) => `- ${t}`).join("\n");
+
+  const prompt = `Eres un ergónomo y prevencionista de riesgos que apoya la identificación de factores de riesgo de trastornos musculoesqueléticos según el Protocolo de Vigilancia Ocupacional TME V3 del MINSAL (Res. Ex. 1697) y la Guía Técnica para la Evaluación y Control de Riesgos asociados al Manejo Manual de Carga (Chile).
+
+Te adjunto ${fotos.length} foto(s) de una tarea, numeradas desde 1 en el orden recibido.
+- Rubro de la empresa: ${recortarTextoIA(rubro, 120)}
+- Puesto de trabajo: ${recortarTextoIA(puesto, 120) || "no indicado"}
+- Tarea: ${recortarTextoIA(tarea, 150) || "no indicada"}${horasDia ? ` (duración: ${recortarTextoIA(horasDia, 10)} horas por jornada)` : ""}
+- Descripción del evaluador: ${recortarTextoIA(descripcion, 800) || "sin descripción"}
+- Factores de riesgo marcados por el evaluador en la identificación inicial: ${fs.map((k) => `${k} (${TME_IA_FACTORES[k]})`).join("; ")}
+Datos que el evaluador ya registró:
+${datosTexto}
+Medidas de control que ya tiene la tarea (no las repitas):
+${yaMedidas || "- ninguna"}
+
+Qué debes entregar:
+1. "observaciones": 2 a 4 frases sobre lo que se ve en las fotos que importa para estos factores, y qué no se puede evaluar con ellas (tiempos, frecuencia, peso real, fuerza). Máximo 80 palabras.
+2. "factores": uno por cada factor marcado, con lo observado ("observacion", máximo 40 palabras, indicando la foto) y "posiblesCriticas": condiciones de la tabla de condición crítica que parecen estar presentes según las fotos (por ejemplo "flexión de tronco de 60° o más", "manos bajo 20 cm del suelo al inicio del levantamiento", "codo sobre el nivel del hombro"). Lista vacía si no ves ninguna.
+3. "angulos": solo si el factor "postura" está marcado o la postura se ve claramente. Estima los ángulos de los segmentos visibles en la postura más exigente: ${Object.entries(TME_IA_SEGMENTOS).map(([k, v]) => `${k} = ${v}`).join("; ")}. Usa "confianza" baja si la foto no es de perfil, el segmento está tapado o la perspectiva distorsiona. No inventes segmentos que no se ven. "nota" breve (máximo 15 palabras) con qué se midió.
+4. "medidas": 3 a 6 medidas de control concretas para ESTA tarea, para los factores con riesgo, siguiendo la jerarquía del DS 44 (A eliminación, B sustitución, C ingeniería, D administrativa, E EPP), priorizando A, B y C; nunca dejes el EPP como única medida. "texto" en una frase de máximo 25 palabras; "justificacion" en máximo 20 palabras, indicando qué se ve en la foto que la motiva.
+
+Reglas:
+- Basa todo en lo que realmente se ve. Si algo es un supuesto, dilo.
+- No identifiques ni describas a las personas (rostros, rasgos, edad aparente, sexo); habla solo de la postura, la carga, el puesto y el entorno.
+- Escribe en español de Chile, claro y técnico.`;
+
+  const contenido = fotos.map((f) => ({ type: "image", source: { type: "base64", media_type: String(f.tipo), data: f.data } }));
+  contenido.push({ type: "text", text: prompt });
+  const cuerpo = {
+    model: TME_IA_MODEL,
+    max_tokens: 8000,
+    // Fallback del lado del servidor: si el modelo rechaza la solicitud, la API la reintenta con otro modelo.
+    fallbacks: "default",
+    output_config: { effort: "medium", format: { type: "json_schema", schema: TME_IA_ESQUEMA } },
+    messages: [{ role: "user", content: contenido }],
+  };
+  let data = null;
+  for (let intento = 0; intento < 2; intento++) {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "server-side-fallback-2026-07-01",
+      },
+      body: JSON.stringify(cuerpo),
+    });
+    if (!res.ok) {
+      let detail = "";
+      try { detail = (await res.json()).error?.message || ""; } catch (e) {}
+      const err = new Error(detail || `El servicio de IA respondió con un error (${res.status}).`);
+      err.statusCode = 502;
+      throw err;
+    }
+    data = await res.json();
+    // Si la salida no calzó con el esquema, la respuesta se descarta y se reintenta una vez.
+    if (data.stop_reason !== "schema_enforcement_failed") break;
+  }
+  if (data.stop_reason === "refusal") { const err = new Error("El servicio de IA no pudo analizar estas fotos. Intenta con otras fotos de la tarea."); err.statusCode = 502; throw err; }
+  if (data.stop_reason === "schema_enforcement_failed") { const err = new Error("La IA no entregó una respuesta válida. Intenta de nuevo."); err.statusCode = 502; throw err; }
+  if (data.stop_reason === "max_tokens") { const err = new Error("La respuesta de la IA se cortó. Intenta con menos fotos."); err.statusCode = 502; throw err; }
+  const textos = (data.content || []).filter((b) => b.type === "text");
+  let r;
+  try { r = JSON.parse(textos.length ? textos[textos.length - 1].text : ""); }
+  catch (e) { const err = new Error("La IA no entregó una respuesta válida. Intenta de nuevo."); err.statusCode = 502; throw err; }
+  // Se acota todo lo que vuelve: solo factores marcados, ángulos plausibles y fotos existentes.
+  const factorOk = (k) => fs.includes(k);
+  return {
+    observaciones: recortarTextoIA(r.observaciones, 800),
+    factores: (r.factores || []).filter((x) => x && factorOk(x.factor)).map((x) => ({
+      factor: x.factor, observacion: recortarTextoIA(x.observacion, 400),
+      posiblesCriticas: (x.posiblesCriticas || []).map((t) => recortarTextoIA(t, 200)).filter(Boolean).slice(0, 8),
+    })),
+    angulos: (r.angulos || []).filter((x) => x && TME_IA_SEGMENTOS[x.segmento] && Number.isFinite(x.grados) && x.grados >= 0 && x.grados <= 180).map((x) => ({
+      segmento: x.segmento, grados: Math.round(x.grados), foto: Number.isInteger(x.foto) && x.foto >= 1 && x.foto <= fotos.length ? x.foto : null,
+      confianza: ["alta", "media", "baja"].includes(x.confianza) ? x.confianza : "baja", nota: recortarTextoIA(x.nota, 150),
+    })),
+    medidas: (r.medidas || []).filter((x) => x && factorOk(x.factor) && /^[A-E]$/.test(x.jerarquia) && recortarTextoIA(x.texto, 10)).slice(0, 8).map((x) => ({
+      factor: x.factor, jerarquia: x.jerarquia, texto: recortarTextoIA(x.texto, 300), justificacion: recortarTextoIA(x.justificacion, 250),
+    })),
+    modelo: data.model || TME_IA_MODEL,
+  };
+}
+
 // ---------- siembra de datos por defecto de una empresa nueva ----------
 // Reproduce lo que antes había que hacer a mano (desplegar un servidor y una
 // base de datos nuevos en Render): crea los perfiles de acceso estándar, el
@@ -1687,6 +1868,17 @@ const server = http.createServer(async (req, res) => {
       try {
         const sugerencias = await sugerirMatrizConIA(companyId, body);
         sendJson(res, 200, { sugerencias });
+      } catch (err) {
+        sendJson(res, err.statusCode || 500, { error: err.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && parts[1] === "ia" && parts[2] === "tme-analizar") {
+      const body = (await readBody(req)) || {};
+      try {
+        const resultado = await analizarTareaTmeConIA(companyId, body);
+        sendJson(res, 200, resultado);
       } catch (err) {
         sendJson(res, err.statusCode || 500, { error: err.message });
       }
