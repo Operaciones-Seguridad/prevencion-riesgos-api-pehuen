@@ -1493,7 +1493,7 @@ async function sembrarEmpresaNueva(companyId, { rut, rubro, adminNombre, adminEm
     { id: "prexor", nombre: "PREXOR", agente: "Ruido (exposición ocupacional)", periodicidadMeses: 12 },
     { id: "planesi", nombre: "PLANESI", agente: "Sílice", periodicidadMeses: 12 },
     { id: "tmert", nombre: "TMERT", agente: "Trastornos musculoesqueléticos por trabajo repetitivo", periodicidadMeses: 12 },
-    { id: "psicosocial", nombre: "Riesgos psicosociales", agente: "Factores psicosociales (SUSESO-ISTAS21)", periodicidadMeses: 24 },
+    { id: "psicosocial", nombre: "Riesgos psicosociales", agente: "Factores de riesgo psicosocial (CEAL-SM / SUSESO)", periodicidadMeses: 24 },
     { id: "uv", nombre: "Radiación UV", agente: "Radiación solar (trabajo en exteriores)", periodicidadMeses: 12 },
     { id: "hipobaria", nombre: "Hipobaria / hiperbaria", agente: "Altitud geográfica o condiciones hiperbáricas", periodicidadMeses: 12 },
   ];
